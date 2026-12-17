@@ -1002,7 +1002,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 /* COVER 5: WARM ORGANIC STUDIO — ARCHITECTURAL ARCH PORTAL */
 .cover-organic {
   display: grid;
-  grid-template-columns: 46% 54%;
+  grid-template-columns: 45% 1fr;
   height: 100%;
   width: 100%;
   padding: 12mm 13mm;
@@ -1050,7 +1050,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 .toc-layout {
   flex: 1;
   display: grid;
-  grid-template-columns: 38% 62%;
+  grid-template-columns: 37% 1fr;
   gap: 11mm;
   align-items: center;
   min-height: 0;
@@ -1090,7 +1090,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 .divider-wrap {
   flex: 1;
   display: grid;
-  grid-template-columns: 44% 56%;
+  grid-template-columns: 42% 1fr;
   gap: 10mm;
   align-items: center;
   min-height: 0;
@@ -1099,8 +1099,10 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 .divider-num { font-family: var(--pg-heading-font); font-size: 62pt; line-height: 0.9; color: var(--pg-accent); opacity: 0.88; margin-bottom: 4mm; }
 .divider-title { font-family: var(--pg-heading-font); font-size: 27pt; line-height: 1.1; margin-bottom: 4mm; }
 .divider-note { font-size: 9.4pt; color: var(--pg-muted); line-height: 1.55; padding-left: 4mm; border-left: 2.5px solid var(--pg-accent); }
-.divider-preview { height: 100%; max-height: 145mm; background: var(--pg-mat); border-radius: var(--pg-radius); overflow: hidden; }
+.divider-preview { height: 118mm; max-height: 132mm; background: var(--pg-mat); border-radius: var(--pg-radius); overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .divider-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fit-nocrop .divider-preview { padding: 2mm; }
+.fit-nocrop .divider-preview img { object-fit: contain; }
 
 /* ==========================================================================
    FULL-BALANCE, ANTI-WHITESPACE RATIO-AWARE PHOTO LAYOUTS
@@ -1334,7 +1336,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
 .back-split {
   flex: 1;
   display: grid;
-  grid-template-columns: 58% 42%;
+  grid-template-columns: 56% 1fr;
   gap: 10mm;
   align-items: stretch;
   min-height: 0;
@@ -3763,33 +3765,91 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
     return out;
   }
 
+  function drawRoundedClipPath(ctx, w, h, tl, tr, br, bl) {
+    const maxR = Math.min(w, h) / 2;
+    tl = Math.min(tl, maxR);
+    tr = Math.min(tr, maxR);
+    br = Math.min(br, maxR);
+    bl = Math.min(bl, maxR);
+    ctx.beginPath();
+    ctx.moveTo(tl, 0);
+    ctx.lineTo(w - tr, 0);
+    if (tr > 0) ctx.quadraticCurveTo(w, 0, w, tr);
+    ctx.lineTo(w, h - br);
+    if (br > 0) ctx.quadraticCurveTo(w, h, w - br, h);
+    ctx.lineTo(bl, h);
+    if (bl > 0) ctx.quadraticCurveTo(0, h, 0, h - bl);
+    ctx.lineTo(0, tl);
+    if (tl > 0) ctx.quadraticCurveTo(0, 0, tl, 0);
+    ctx.closePath();
+  }
+
   function bakeObjectFitIntoClone(origPage, clonePage) {
-    // Prevents html2canvas from stretching object-fit: cover / contain images!
-    const origImgs = origPage.querySelectorAll('img');
-    const cloneImgs = clonePage.querySelectorAll('img');
+    // Replaces EVERY <img> inside the offscreen 1:1 clone with a pre-rendered, pixel-accurate <canvas>
+    // so html2canvas NEVER stretches, squishes, or mis-scales object-fit: cover / contain images or logos!
+    const origImgs = Array.from(origPage.querySelectorAll('img'));
+    const cloneImgs = Array.from(clonePage.querySelectorAll('img'));
+
     for (let i = 0; i < cloneImgs.length; i++) {
       const oImg = origImgs[i];
       const cImg = cloneImgs[i];
       if (!oImg || !cImg || !oImg.naturalWidth || !oImg.naturalHeight) continue;
-      const cs = window.getComputedStyle(oImg);
-      const fit = cs.objectFit;
-      if (fit !== 'cover' && fit !== 'contain') continue;
 
-      const boxW = Math.max(1, Math.round(cImg.offsetWidth || oImg.offsetWidth));
-      const boxH = Math.max(1, Math.round(cImg.offsetHeight || oImg.offsetHeight));
-      if (!boxW || !boxH) continue;
+      const rect = cImg.getBoundingClientRect();
+      const boxW = Math.round(rect.width);
+      const boxH = Math.round(rect.height);
+      if (boxW < 2 || boxH < 2) continue;
 
-      const dpr = 2;
-      const cw = boxW * dpr;
-      const ch = boxH * dpr;
-      const cv = document.createElement('canvas');
-      cv.width = cw;
-      cv.height = ch;
-      const ctx = cv.getContext('2d');
+      const cs = window.getComputedStyle(cImg);
+      const fit = cs.objectFit || 'fill';
       const nw = oImg.naturalWidth;
       const nh = oImg.naturalHeight;
       const imgR = nw / nh;
-      const boxR = cw / ch;
+      const boxR = boxW / boxH;
+
+      const dpr = 2;
+      const cw = Math.max(2, Math.round(boxW * dpr));
+      const ch = Math.max(2, Math.round(boxH * dpr));
+
+      const cv = document.createElement('canvas');
+      cv.width = cw;
+      cv.height = ch;
+      cv.className = cImg.className;
+      cv.style.width = boxW + 'px';
+      cv.style.height = boxH + 'px';
+      cv.style.display = cs.display === 'inline' ? 'inline-block' : 'block';
+      cv.style.flexShrink = '0';
+      if (cs.position === 'absolute') {
+        cv.style.position = 'absolute';
+        cv.style.top = cs.top;
+        cv.style.left = cs.left;
+        cv.style.right = cs.right;
+        cv.style.bottom = cs.bottom;
+        cv.style.zIndex = cs.zIndex;
+      }
+      if (cs.marginBottom && cs.marginBottom !== '0px') cv.style.marginBottom = cs.marginBottom;
+
+      const ctx = cv.getContext('2d');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+
+      // Respect parent container border-radius (e.g. Warm Organic Arch portal or rounded cards)
+      const parentCs = cImg.parentElement ? window.getComputedStyle(cImg.parentElement) : null;
+      if (parentCs && parentCs.overflow === 'hidden') {
+        const tl = (parseFloat(parentCs.borderTopLeftRadius) || 0) * dpr;
+        const tr = (parseFloat(parentCs.borderTopRightRadius) || 0) * dpr;
+        const br = (parseFloat(parentCs.borderBottomRightRadius) || 0) * dpr;
+        const bl = (parseFloat(parentCs.borderBottomLeftRadius) || 0) * dpr;
+        if (tl > 0 || tr > 0 || br > 0 || bl > 0) {
+          drawRoundedClipPath(ctx, cw, ch, tl, tr, br, bl);
+          ctx.clip();
+        }
+      }
+
+      // Preserve CSS filter (e.g., Dark Gallery Monolith cover vignette brightness/contrast)
+      if (cs.filter && cs.filter !== 'none') {
+        ctx.filter = cs.filter;
+      }
 
       if (fit === 'cover') {
         let sx = 0, sy = 0, sw = nw, sh = nh;
@@ -3802,7 +3862,7 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
         }
         ctx.drawImage(oImg, sx, sy, sw, sh, 0, 0, cw, ch);
       } else {
-        // contain: transparent background, exact centered aspect ratio
+        // contain (or default): exact natural aspect ratio, zero distortion!
         let dw = cw, dh = ch, dx = 0, dy = 0;
         if (imgR > boxR) {
           dh = cw / imgR;
@@ -3814,10 +3874,9 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
         ctx.drawImage(oImg, 0, 0, nw, nh, dx, dy, dw, dh);
       }
 
-      try {
-        cImg.src = cv.toDataURL(fit === 'contain' ? 'image/png' : 'image/jpeg', 0.93);
-        cImg.style.objectFit = 'fill';
-      } catch (e) {}
+      if (cImg.parentNode) {
+        cImg.parentNode.replaceChild(cv, cImg);
+      }
     }
   }
 
@@ -3854,6 +3913,9 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
     document.body.appendChild(offscreen);
 
     try {
+      if (document.fonts && document.fonts.ready) {
+        try { await document.fonts.ready; } catch (e) {}
+      }
       const renderedPages = [];
       for (let i = 0; i < origPages.length; i++) {
         const msg = project.lang === 'vi' ? `Đang xuất ${i + 1}/${origPages.length}...` : `Exporting ${i + 1}/${origPages.length}...`;
@@ -3868,8 +3930,8 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; colo
         offscreen.innerHTML = '';
         offscreen.appendChild(clone);
 
-        // Wait 1 frame for layout dimensions then bake exact object-fit ratios
-        await new Promise((r) => requestAnimationFrame(r));
+        // Wait 2 animation frames so flex/grid dimensions settle completely before measuring rects
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
         bakeObjectFitIntoClone(orig, clone);
 
         const canvas = await window.html2canvas(clone, {
